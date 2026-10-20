@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS songs (
     display_override TEXT,                     -- manual title fix from admin UI
     categories       TEXT NOT NULL DEFAULT '[]', -- JSON array; global, not per show
     excluded         INTEGER NOT NULL DEFAULT 0, -- manual "never voteable" flag
+    primary_category TEXT,                       -- the one heading the public Playlists page files it under; NULL = "Other"
     created_at       TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at       TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -152,4 +153,4 @@ CREATE TABLE IF NOT EXISTS schema_meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
-INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('version', '3');
+INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('version', '4');

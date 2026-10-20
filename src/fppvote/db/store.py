@@ -29,10 +29,11 @@ import hmac
 import json
 import secrets
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..catalog.reconcile import Membership, Report, reconcile
-from .connection import Database
+from .connection import PAGE_CATEGORIES, Database
 
 # Key under which the voter-identity HMAC salt lives in `settings`.
 VOTER_SALT_KEY = "voter_salt"
@@ -93,6 +94,7 @@ class Song:
     display_override: str | None
     categories: list[str]          # global since 2026-08-26 — see CLAUDE.md
     excluded: bool                 # manual "never voteable" flag, 2026-08-27
+    primary_category: str | None = None   # public Playlists page heading, 2026-10-20
 
     @property
     def display_title(self) -> str:
@@ -185,6 +187,7 @@ def _song(row) -> Song:
         sequence_name=row["sequence_name"], media_name=row["media_name"],
         duration_seconds=row["duration_seconds"], display_override=row["display_override"],
         categories=json.loads(row["categories"]), excluded=bool(row["excluded"]),
+        primary_category=row["primary_category"],
     )
 
 
@@ -665,11 +668,42 @@ class Store:
                 f"{unknown!r}; add {'it' if len(unknown) == 1 else 'them'} to "
                 f"the vocabulary first"
             )
+        key = self.resolve_key(key)
         self._q(
             "UPDATE songs SET categories = ?, updated_at = datetime('now') "
             "WHERE song_key = ?",
-            (json.dumps(categories), self.resolve_key(key)),
+            (json.dumps(categories), key),
         )
+        # Keep primary_category honest: it must always be one of the song's
+        # own categories, and where there is only one candidate there is no
+        # choice for a human to make.
+        eligible = [c for c in categories if c in PAGE_CATEGORIES]
+        row = self._q("SELECT primary_category FROM songs WHERE song_key = ?",
+                      (key,)).fetchone()
+        current = row["primary_category"] if row else None
+        if current not in eligible:
+            self._q("UPDATE songs SET primary_category = ? WHERE song_key = ?",
+                    (eligible[0] if len(eligible) == 1 else None, key))
+
+    def set_primary_category(self, key: str, category: str | None) -> None:
+        """Pick the one heading the public Playlists page files a song under.
+
+        It has to be a page-eligible category the song actually carries --
+        picking one it doesn't have would put the song under a heading its own
+        chips disagree with. None clears it (the song shows under "Other")."""
+        song = self.get_song(key)
+        if song is None:
+            raise ValueError(f"no such song: {key!r}")
+        if category is not None:
+            if category not in PAGE_CATEGORIES:
+                raise ValueError(f"{category!r} is not a Playlists-page category")
+            if category not in song.categories:
+                raise ValueError(
+                    f"{song.title!r} does not carry {category!r}; add it to the "
+                    f"song's categories first")
+        self._q(
+            "UPDATE songs SET primary_category = ?, updated_at = datetime('now') "
+            "WHERE song_key = ?", (category, song.key))
 
     def sync_show(
         self, show_id: str, parsed_rows: Iterable[Mapping],
@@ -714,6 +748,50 @@ class Store:
         return report
 
     # ------------------------------------------------------- voter-facing
+    def playlist_catalog(self, *, today: date | None = None) -> dict:
+        """Everything the public Playlists page shows, in one read.
+
+        One section per show, listing every non-excluded song that show's
+        playlist currently contains (show_songs.active -- Reconcile's own
+        bookkeeping, deliberately NOT tonight's live FPP playlist: the page is
+        a catalogue of what each show plays, not what is on right now). Songs
+        are filed under their primary_category in vocabulary order; a song with
+        none lands in a trailing "Other" group so a curation gap never hides it.
+
+        `new` marks a song carrying the "New this year" category. The page
+        prints it as "(<season_year>)"; the season rolls over in July so New
+        Year's week in early January still belongs to the season that began in
+        December.
+        """
+        today = today or date.today()
+        season_year = today.year if today.month >= 7 else today.year - 1
+        order = [c for c in self.list_categories() if c in PAGE_CATEGORIES]
+        sections = []
+        for show in self.list_shows(active_only=False):
+            groups: dict[str, list[dict]] = {}
+            rows = self._q("""
+                SELECT s.title, s.display_override, s.artist, s.categories,
+                       s.primary_category
+                FROM show_songs ss JOIN songs s ON s.song_key = ss.song_key
+                WHERE ss.show_id = ? AND ss.active = 1 AND s.excluded = 0
+                ORDER BY LOWER(COALESCE(s.display_override, s.title))
+            """, (show.show_id,)).fetchall()
+            if not rows:
+                continue
+            for r in rows:
+                heading = r["primary_category"] if r["primary_category"] in order else "Other"
+                groups.setdefault(heading, []).append({
+                    "title": r["display_override"] or r["title"],
+                    "artist": r["artist"],
+                    "new": "New this year" in json.loads(r["categories"]),
+                })
+            ordered = [c for c in order + ["Other"] if c in groups]
+            sections.append({
+                "show_id": show.show_id,
+                "groups": [{"category": c, "songs": groups[c]} for c in ordered],
+            })
+        return {"season_year": season_year, "sections": sections}
+
     def list_show_songs(self, show_id: str, *,
                         include_inactive: bool = False) -> list[ShowSong]:
         """The song list a voter sees.

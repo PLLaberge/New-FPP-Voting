@@ -376,6 +376,42 @@ a junk/duplicate entry that never played. One new mechanism covers both:
   excluded, and the server is the actual gate either way — the button
   existing is not a promise the delete will succeed.
 
+### 15. The public Playlists page on laberge.christmas reads from `/api/catalog`.
+(2026-10-20) The website's Playlists page used to be a hand-typed list. It now
+fetches `GET /api/catalog` from this service (public, read-only, unauthenticated
+like `/api/state`, `Cache-Control: max-age=60`) and draws it in the browser —
+the same event-feed-is-an-optimisation shape as everywhere else here: the list
+already sitting in the page's HTML is the **fallback**, and the script only
+replaces it when the fetch succeeds, so an unreachable Pi never blanks the page.
+
+- **Source of truth for "which songs":** `show_songs.active` per show (what each
+  show's playlist contains), minus `songs.excluded` — **not** tonight's live FPP
+  playlist. This page is a catalogue of everything each show plays, not what is
+  on now (Paulin: "all possible songs"). Sections are keyed by `show_id`
+  (`christmas`, `nye`); the page's headings and intro text stay editable in
+  WordPress, and the script fills `<div data-fppvote-show="<show_id>">`.
+- **`songs.primary_category`** (schema v4) is the one heading a song is filed
+  under on that page. A song may carry many categories in the app (they still
+  drive the voter page's chips); the public page shows each song **once**.
+  It must be one of `PAGE_CATEGORIES` (`db/connection.py` — the page's own
+  headings plus the New Year's ones; *Instrumental* and *New this year* are
+  deliberately not eligible) **and** one the song carries. The v3->v4 migration
+  seeds it only where a song has exactly one eligible category; a song with
+  two or more is left NULL for a human to choose in `/admin` (tagged "pick page
+  heading") and shows under "More songs" until then, so a curation gap never
+  hides a song. `set_categories` keeps it consistent: it clears a primary the
+  song no longer carries and auto-picks when only one candidate remains.
+- **"(2026)" marker** = the song carries the existing *New this year* category.
+  The year printed is the show *season* year (`playlist_catalog`): it rolls over
+  in July, so New Year's week in early January still prints the year the season
+  started. No second place to maintain it.
+- **CORS** (`Config.cors_origins`, `FPPVOTE_CORS_ORIGINS`): `GET` only, no custom
+  headers, default `https://laberge.christmas` + `www`. The admin routes need
+  `X-Admin-Token`, a custom header, so a page on those origins cannot call them
+  — `test_cors_allows_the_website_for_get_only` pins that.
+- Page headings use the app's category names (*Rock & Roll*, *Sing-Along*,
+  *Kids & Movies*, *Not-So-Christmasy*), not the old hand-typed wording.
+
 ## Reliability is the actual feature
 
 The viewers already like the old broken app. The win is that this one keeps

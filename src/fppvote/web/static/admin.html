@@ -65,6 +65,7 @@ button{font-family:inherit}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 16px;margin-bottom:14px}
 label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--text-3)}
 label.checkrow{flex-direction:row;align-items:center;gap:8px;font-size:13px;color:var(--text-2)}
+label.checkrow select{background:#141a2a;color:var(--text);border:1px solid var(--stroke-hi);border-radius:var(--radius-sm);padding:3px 8px;font:inherit}
 input[type="text"],input[type="number"],input[type="search"]{
   font:inherit;font-size:13.5px;color:var(--text);background:rgba(255,255,255,.04);
   border:1px solid var(--stroke);border-radius:var(--radius-sm);padding:8px 10px;outline:none}
@@ -736,12 +737,33 @@ function renderSongRows(){
       chipRow.appendChild(chip);
     });
     catTd.appendChild(chipRow);
+    if((s.page_choices||[]).length){
+      const pageRow = el("label","checkrow");
+      pageRow.appendChild(document.createTextNode("Playlists page: "));
+      const pick = document.createElement("select");
+      const none = document.createElement("option");
+      none.value = ""; none.textContent = "Other (no heading)";
+      pick.appendChild(none);
+      for(const c of s.page_choices){
+        const o = document.createElement("option");
+        o.value = c; o.textContent = c; pick.appendChild(o);
+      }
+      pick.value = s.primary_category || "";
+      pick.onchange = () => setPrimaryCategory(s, pick.value);
+      pageRow.appendChild(pick);
+      catTd.appendChild(pageRow);
+    }
     tr.appendChild(catTd);
 
     const statusTd = el("td","");
     const badges = el("div","status-badges");
     if(!s.active){ const t=el("span","tag inactive"); t.textContent="inactive"; badges.appendChild(t); }
     if(s.needs_review){ const t=el("span","tag review"); t.textContent="needs review"; badges.appendChild(t); }
+    if((s.page_choices||[]).length > 1 && !s.primary_category){
+      const t=el("span","tag review"); t.textContent="pick page heading";
+      t.title = "Carries several Playlists-page categories; choose which heading it is filed under";
+      badges.appendChild(t);
+    }
     statusTd.appendChild(badges);
     tr.appendChild(statusTd);
 
@@ -765,6 +787,19 @@ function renderSongRows(){
     tr.appendChild(votingTd);
 
     body.appendChild(tr);
+  }
+}
+
+async function setPrimaryCategory(song, primary_category){
+  try{
+    const updated = await api("/api/admin/songs/" + encodeURIComponent(song.key), {
+      method:"PUT", body: JSON.stringify({primary_category}),
+    });
+    Object.assign(song, updated);
+    renderSongRows();
+  }catch(e){
+    alert("Could not set the Playlists page heading: " + e.message);
+    renderSongRows();
   }
 }
 

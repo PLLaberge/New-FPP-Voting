@@ -70,6 +70,12 @@ class Config:
     # vote allowances and categories.
     admin_token: str = ""
 
+    # Websites allowed to read the public GET endpoints from a visitor's
+    # browser (the Playlists page on laberge.christmas fetches /api/catalog).
+    # GET only and no custom headers, so the admin routes -- which need the
+    # X-Admin-Token header -- stay out of reach of any page on these origins.
+    cors_origins: tuple = ("https://laberge.christmas", "https://www.laberge.christmas")
+
     def __post_init__(self):
         object.__setattr__(self, "db_path", Path(self.db_path))
 
@@ -86,4 +92,9 @@ class Config:
             playlist_cache_seconds=_float("FPPVOTE_PLAYLIST_CACHE", 60.0),
             fake_fpp=_bool("FPPVOTE_FAKE", False),
             admin_token=os.environ.get("FPPVOTE_ADMIN_TOKEN", ""),
+            cors_origins=tuple(
+                o.strip() for o in os.environ.get(
+                    "FPPVOTE_CORS_ORIGINS",
+                    "https://laberge.christmas,https://www.laberge.christmas",
+                ).split(",") if o.strip()),
         )

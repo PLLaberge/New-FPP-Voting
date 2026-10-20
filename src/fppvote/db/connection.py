@@ -32,12 +32,24 @@ from pathlib import Path
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 # Bump only alongside a new branch in the migrate() ladder below.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # Categories that meant the same thing under two different names in the old
 # per-show vocabularies. Applied once, by the version-2 migration, folding
 # "Rock" into "Rock & Roll" wherever it appears -- Paulin's call, 2026-08-26.
 _V2_CATEGORY_RENAME = {"Rock": "Rock & Roll"}
+
+# The categories a song can be filed under on the public Playlists page --
+# its "primary" category (2026-10-20). A song may carry several categories in
+# the app, but the page shows each song once, under one heading. This is the
+# page's own eight headings plus the New Year's Eve ones; "Instrumental" is a
+# description rather than a heading and "New this year" is a flag (the page
+# prints it as a trailing "(2026)"), so neither is eligible.
+PAGE_CATEGORIES = (
+    "Traditional", "Contemporary", "Spiritual", "Crooners", "Rock & Roll",
+    "Sing-Along", "Kids & Movies", "Not-So-Christmasy",
+    "Countdown", "Dance Tunes", "Pop", "Throwback",
+)
 
 # Long enough to ride out another writer's transaction, short enough that a
 # genuinely stuck lock shows up as an error instead of a hung page.
@@ -134,6 +146,30 @@ def migrate(conn: sqlite3.Connection) -> int:
         else:
             conn.execute("COMMIT")
         version = 3
+
+    if version < 4:
+        # Seeds primary_category only where there is no choice to make: a song
+        # carrying exactly one page-eligible category gets it. A song carrying
+        # two or more is left NULL for a human to pick -- guessing which of
+        # "Traditional" and "Contemporary" a song really is would just be
+        # inventing curation.
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("ALTER TABLE songs ADD COLUMN primary_category TEXT")
+            for row in conn.execute("SELECT song_key, categories FROM songs").fetchall():
+                eligible = [c for c in json.loads(row["categories"])
+                            if c in PAGE_CATEGORIES]
+                if len(eligible) == 1:
+                    conn.execute(
+                        "UPDATE songs SET primary_category = ? WHERE song_key = ?",
+                        (eligible[0], row["song_key"]))
+            conn.execute("UPDATE schema_meta SET value = '4' WHERE key = 'version'")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        else:
+            conn.execute("COMMIT")
+        version = 4
 
     return version
 

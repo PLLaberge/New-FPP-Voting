@@ -25,11 +25,13 @@ from pathlib import Path
 
 from fastapi import (Body, Cookie, Depends, FastAPI, Header, HTTPException,
                      Query, Response, WebSocket, WebSocketDisconnect)
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..catalog.parser import parse_playlist, slugify
 from ..db import Store
+from ..db.connection import PAGE_CATEGORIES
 from ..fpp import FakeFppAdapter, FppError, HttpFppAdapter, MqttFppAdapter, PlaylistEntry
 from .config import Config
 from .follower import Follower
@@ -213,7 +215,11 @@ def _song_block(song) -> dict:
         "key": song.key, "title": song.title, "display_override": song.display_override,
         "sequence_name": song.sequence_name, "media_name": song.media_name,
         "artist": song.artist, "year": song.year, "categories": song.categories,
-        "excluded": song.excluded,
+        "excluded": song.excluded, "primary_category": song.primary_category,
+        # What the Playlists-page dropdown may offer: the song's own
+        # categories that are page headings. Computed here so admin.html does
+        # not carry a second copy of the list.
+        "page_choices": [c for c in song.categories if c in PAGE_CATEGORIES],
     }
 
 
@@ -272,6 +278,9 @@ def create_app(config: Config | None = None, *, store: Store | None = None,
     app.state.adapter = adapter
     app.state.follower = follower
     app.state.hub = Hub()
+    if config.cors_origins:
+        app.add_middleware(CORSMiddleware, allow_origins=list(config.cors_origins),
+                           allow_methods=["GET"], allow_headers=[])
 
     # ------------------------------------------------------------- identity
     def voter_token(response: Response | None,
@@ -312,6 +321,15 @@ def create_app(config: Config | None = None, *, store: Store | None = None,
         payload["you"]["token"] = token
         payload.pop("_selections", None)
         return payload
+
+    @app.get("/api/catalog")
+    def get_catalog(response: Response):
+        """Every song in every show's playlist, grouped for the public
+        Playlists page on laberge.christmas. Read-only and unauthenticated like
+        /api/state; shape is Store.playlist_catalog. A short cache keeps a busy
+        page from hitting the Pi once per visitor."""
+        response.headers["Cache-Control"] = "public, max-age=60"
+        return store.playlist_catalog()
 
     @app.get("/api/leader")
     def get_leader():
@@ -470,6 +488,11 @@ def create_app(config: Config | None = None, *, store: Store | None = None,
             store.set_display_override(song_key, body["display_override"])
         if "excluded" in body:
             store.set_excluded(song_key, bool(body["excluded"]))
+        if "primary_category" in body:
+            try:
+                store.set_primary_category(song_key, body["primary_category"] or None)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
         meta: dict = {}
         if "artist" in body:
             meta["artist"] = body["artist"]
