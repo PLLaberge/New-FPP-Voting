@@ -409,6 +409,12 @@ replaces it when the fetch succeeds, so an unreachable Pi never blanks the page.
   headers, default `https://laberge.christmas` + `www`. The admin routes need
   `X-Admin-Token`, a custom header, so a page on those origins cannot call them
   — `test_cors_allows_the_website_for_get_only` pins that.
+- **The fallback lists in the page's HTML go stale** as songs are added; refresh
+  them with `python tools/refresh_playlist_fallback.py` (`--dry` to preview). It
+  rewrites only the two `data-fppvote-show` boxes and the "annotated (YEAR)"
+  sentence of WordPress page 703, logging in through Playwright because the host
+  refuses plain-HTTP logins. Not run automatically; Paulin runs it (e.g. before
+  Christmas).
 - Page headings use the app's category names (*Rock & Roll*, *Sing-Along*,
   *Kids & Movies*, *Not-So-Christmasy*), not the old hand-typed wording.
 

@@ -201,3 +201,45 @@ def test_admin_can_set_the_primary_category(curated):
         assert bad.status_code == 400
         cleared = c.put(f"/api/admin/songs/{key}", json={"primary_category": None})
         assert cleared.json()["primary_category"] is None
+
+
+# --- tools/refresh_playlist_fallback.py ------------------------------------
+
+def _tool():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "refresh_playlist_fallback",
+        Path(__file__).resolve().parents[1] / "tools" / "refresh_playlist_fallback.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_fallback_refresh_rewrites_only_the_song_boxes():
+    tool = _tool()
+    catalog = {"season_year": 2026, "sections": [
+        {"show_id": "christmas", "groups": [
+            {"category": "Crooners", "songs": [
+                {"title": "Rock & Roll Tune", "artist": "A", "new": True}]},
+            {"category": "Other", "songs": [{"title": "Odd", "artist": "", "new": False}]}]},
+        {"show_id": "nye", "groups": [
+            {"category": "Other", "songs": [{"title": "Solo", "artist": "B", "new": False}]}]},
+    ]}
+    page = ('<p>intro annotated (2025).</p><div data-fppvote-show="christmas">\nold\n</div>'
+            '<h2>x</h2><div data-fppvote-show="nye">\nold\n</div><script>keep</script>')
+    out = tool.rewrite_page(page, catalog)
+    assert "old" not in out and "<script>keep</script>" in out
+    assert "<li>Rock &amp; Roll Tune - A (2026)</li>" in out
+    assert "<p><strong>More songs</strong></p>" in out        # mixed section
+    nye = out.split('data-fppvote-show="nye">')[1]
+    assert "<strong>" not in nye.split("</div>")[0]            # lone "Other" has no heading
+    assert "annotated (2026)" in out
+    assert tool.rewrite_page(out, catalog) == out               # idempotent
+
+
+def test_fallback_refresh_refuses_a_page_without_the_boxes():
+    import pytest
+    with pytest.raises(ValueError):
+        _tool().rewrite_page("<p>nothing</p>", {"season_year": 2026, "sections": [
+            {"show_id": "christmas", "groups": []}, {"show_id": "nye", "groups": []}]})
