@@ -23,6 +23,24 @@ That puts you back in the project directory with the Python virtualenv
 active and starts a Claude Code session there — the rest of this guide is
 for the *deployed* plugin on the Pi, not this step.
 
+### Pushing a change to GitHub (laptop)
+
+Claude can commit on the laptop, but **you** run the push, because it needs a
+GitHub token. Git keeps a token in memory only, for one hour — nothing is
+written to disk.
+
+1. Create a token at github.com/settings/tokens. Best: a *fine-grained* token
+   limited to the `New-FPP-Voting` repo, "Contents: read and write", expiring
+   in about 30 days.
+2. In the Ubuntu terminal: `git push origin main`. Username `PLLaberge`,
+   password = the token.
+3. Revoke or let the token lapse afterwards. Never paste a token into the
+   Claude chat.
+4. Then on the Pi: the update steps in §1.
+
+Keep tokens and passwords in a password manager, not in a text file in
+Dropbox.
+
 ---
 
 ## 1. Installing / updating the plugin
@@ -47,6 +65,15 @@ curl -s http://localhost:8000/api/health | python3 -m json.tool
 Look for `"ok": true`. If you changed something schema-related recently
 (you'll know because I'll have told you), it's worth downloading a backup
 from `/admin` → **Backup** first, just in case — see §2.4.
+
+**What an update does to the database.** The service upgrades its own
+database the first time it starts with new code (a "schema migration"), and it
+only ever *adds* things — votes, categories and songs are never removed. The
+October 2026 update (schema version 4) added each song's **Playlists page**
+heading (§2.12). Download a backup first (§2.5) if you want a safety net.
+
+**Expected warning:** `/api/health` may show an FPP version warning ("9.3 is
+untested"). It is only a warning; voting and the show are not affected.
 
 **If `git pull` fails with `Permission denied` on something under `.git/`** —
 this happens if FPP's own Plugin Manager touched the repo as root at some
@@ -290,6 +317,29 @@ The full song list for whichever show tab you're on, with a search box
     meant for cleaning up junk/duplicate entries, not retiring songs with
     real history.
 
+### 2.12 Playlists page heading (for the website)
+
+The public **Playlists** page on laberge.christmas reads its song lists from
+this app (see `WEBSITE_GUIDE.md`). A song can carry many categories here, but
+the website shows each song **once**, under one heading.
+
+- In the Songs table, each song has a **Playlists page** dropdown. Pick the
+  heading the song should appear under on the website. It can only be a
+  heading the song already carries as a category (add the category chip first
+  if the one you want is missing).
+- A song with two or more possible headings shows a **"pick page heading"**
+  tag until you choose. It still appears on the website, under **More
+  songs**, so nothing is ever hidden.
+- A song that carries only one possible heading is filled in automatically.
+- Not eligible as headings: *Instrumental* and *New this year*.
+- A song that is **excluded** (§2.11) does not appear on the website.
+- A song shared by Christmas and New Year's has **one** heading, used in both
+  lists.
+- **New this year:** give a song the *New this year* category and the website
+  adds the season year after its name, e.g. "(2026)". The year rolls over in
+  July.
+- The website picks up changes within about a minute. Nothing else to do.
+
 ---
 
 ## 3. Quick troubleshooting reference
@@ -301,6 +351,8 @@ The full song list for whichever show tab you're on, with a search box
 | Plugin Manager's URL box does nothing | You need the exact `pluginInfo.json` URL (not the repo URL) and UI Level 3+ — see §1. |
 | A song shows "inactive" but people can still vote for it | Expected — "inactive" doesn't gate voting. Use the Exclude checkbox (§2.11) instead. |
 | Fireworks/ghosts aren't showing for New Year's/Halloween | The *theme* only switches once that show's songs are the majority of what's actually playing — a couple of cross-listed songs isn't enough. Not a bug if it's mostly a different show's playlist. |
+| A song is missing from the website's Playlists page | It is excluded (§2.11), or not in that show's playlist. A song missing a heading is not hidden; look under **More songs**. |
+| The website's Playlists page shows the old static lists | The page couldn't reach `songvote.ca` (Pi or tunnel down) and fell back — see `WEBSITE_GUIDE.md`. |
 | Something looks broken after an update | `curl -s http://localhost:8000/api/health` — `"ok": true` means the service and FPP connection are both fine; the `"fpp"` block explains what's wrong if not. |
 
 When in doubt, or before anything that feels risky, download a backup
