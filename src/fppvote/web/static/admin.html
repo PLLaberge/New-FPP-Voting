@@ -103,6 +103,11 @@ thead th{text-align:left;font-size:11px;letter-spacing:.08em;text-transform:uppe
 tbody td{padding:9px 8px;border-bottom:1px solid rgba(255,255,255,.05);vertical-align:top}
 tbody tr.inactive{opacity:.45}
 tbody tr.needs-review td:first-child{box-shadow:inset 3px 0 0 0 var(--accent)}
+th .sort{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+th .sort:hover,th .sort:focus-visible{color:var(--text)}
+th .sort .arrow{font-size:10px;opacity:.35}
+th .sort.active{color:var(--text)}
+th .sort.active .arrow{opacity:1;color:var(--accent)}
 .editable{cursor:text;border-radius:5px;padding:2px 4px;margin:-2px -4px}
 .editable:hover{background:rgba(255,255,255,.06)}
 .editable.empty{color:var(--text-3);font-style:italic}
@@ -283,8 +288,9 @@ th.num{text-align:right}
       </div>
       <table>
         <thead>
-          <tr><th style="width:23%">Title</th><th style="width:14%">Artist</th>
-              <th style="width:7%">Year</th><th style="width:32%">Categories</th>
+          <tr><th style="width:23%" aria-sort="none"><button type="button" class="sort" data-sort="title">Title<span class="arrow">↕</span></button></th>
+              <th style="width:14%" aria-sort="none"><button type="button" class="sort" data-sort="artist">Artist<span class="arrow">↕</span></button></th>
+              <th style="width:7%" aria-sort="none"><button type="button" class="sort" data-sort="year">Year<span class="arrow">↕</span></button></th><th style="width:32%">Categories</th>
               <th style="width:10%">Status</th><th style="width:14%">Voting</th></tr>
         </thead>
         <tbody id="songRows"></tbody>
@@ -485,6 +491,7 @@ let shows = [];
 let selectedId = null;
 let songs = [];
 let songQuery = "";
+let songSort = {key: null, dir: 1};   // null = server order; dir 1 ascending, -1 descending
 let editableCats = [];     // working copy while editing the vocabulary
 let categoryVocabulary = [];   // last-saved vocabulary — what song chips offer
 let categoryCounts = {};   // global (2026-08-26) — not per show any more
@@ -697,9 +704,52 @@ async function loadSongs(showId){
 
 function visibleSongs(){
   const q = songQuery.trim().toLowerCase();
-  if(!q) return songs;
-  return songs.filter(s => (s.title||"").toLowerCase().includes(q)
+  const list = !q ? songs.slice() : songs.filter(s => (s.title||"").toLowerCase().includes(q)
     || (s.artist||"").toLowerCase().includes(q));
+  return sortSongs(list);
+}
+
+/* Sort by what the row actually shows (the override wins for Title).
+   Blank artist / unknown year always sink to the bottom in either
+   direction, so "needs review" rows never crowd the top of the list. */
+function sortValue(s, key){
+  if(key === "title") return (s.display_override || s.title || "").trim().toLowerCase() || null;
+  if(key === "artist") return (s.artist || "").trim().toLowerCase() || null;
+  if(key === "year") return s.year == null || s.year === "" ? null : Number(s.year);
+  return null;
+}
+function sortSongs(list){
+  const {key, dir} = songSort;
+  if(!key) return list;
+  return list.sort((a, b) => {
+    const va = sortValue(a, key), vb = sortValue(b, key);
+    if(va === null || vb === null){
+      if(va === vb) return 0;
+      return va === null ? 1 : -1;
+    }
+    const c = typeof va === "number" ? va - vb
+      : va.localeCompare(vb, undefined, {numeric: true});
+    if(c) return c * dir;
+    // tie-break on title so equal artists/years read alphabetically
+    return (sortValue(a,"title")||"").localeCompare(sortValue(b,"title")||"");
+  });
+}
+function paintSortHeaders(){
+  for(const btn of document.querySelectorAll("th .sort")){
+    const on = btn.dataset.sort === songSort.key;
+    btn.classList.toggle("active", on);
+    btn.querySelector(".arrow").textContent = !on ? "↕" : songSort.dir === 1 ? "▲" : "▼";
+    btn.parentElement.setAttribute("aria-sort",
+      !on ? "none" : songSort.dir === 1 ? "ascending" : "descending");
+  }
+}
+for(const btn of document.querySelectorAll("th .sort")){
+  btn.addEventListener("click", () => {
+    const key = btn.dataset.sort;
+    songSort = songSort.key === key ? {key, dir: -songSort.dir} : {key, dir: 1};
+    paintSortHeaders();
+    renderSongRows();
+  });
 }
 
 function renderSongRows(){
