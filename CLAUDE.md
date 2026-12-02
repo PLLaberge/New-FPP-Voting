@@ -418,8 +418,13 @@ replaces it when the fetch succeeds, so an unreachable Pi never blanks the page.
 - Page headings use the app's category names (*Rock & Roll*, *Sing-Along*,
   *Kids & Movies*, *Not-So-Christmasy*), not the old hand-typed wording.
 
-### 16. FPP 9.3 re-bases the running playlist on every jump.
-(2026-12-01, found live) `Start Playlist At Item N` on a running playlist makes
+### 16. FPP 9.3 re-bases the running playlist when a jump omits `repeat`.
+(2026-12-01, found live. **Verified after the fix:** with `repeat` sent as true,
+FPP kept `count 65` and file-numbered indexes through a backward and a forward
+jump, so the re-basing below happened only with the old repeat-less call; the
+translation is now a safety net that computed offset 0 in both live tests, and
+the fresh-reload path has run only on the laptop fake.)
+Original finding: `Start Playlist At Item N` on a running playlist makes
 item N the new item 1 of the *running* list, and every later item number counts
 from there — after a jump to file item 39, FPP's status read `index 1 / count
 27` (65 - 38). The old `_play` sent the *file* position, so the second and later
