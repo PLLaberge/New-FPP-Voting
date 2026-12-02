@@ -58,6 +58,13 @@ class ShowStatus:
     seconds_elapsed: float
     seconds_remaining: float
     seconds_total: float
+    # FPP's own numbering of the playlist it is running right now: 1-based
+    # position and item count. NOT the same as the position in the playlist
+    # file after a "Start Playlist At Item" jump — FPP 9.3 re-bases the running
+    # list so the jumped-to item becomes 1 (see Follower._runtime_target).
+    position: int | None = None
+    item_count: int | None = None
+    repeat: bool | None = None
 
     @property
     def is_playing(self) -> bool:
@@ -84,8 +91,17 @@ class FppAdapter(Protocol):
         """Read a playlist. Source of truth for which songs are live."""
         ...
 
-    def start_at_item(self, playlist: str, index: int) -> None:
-        """Jump to a playlist position — how a vote result gets played."""
+    def start_at_item(self, playlist: str, index: int, *,
+                      repeat: bool | None = None, schedule_protected: bool = True,
+                      fresh: bool = False) -> None:
+        """Jump to a playlist position — how a vote result gets played.
+
+        `index` is 1-based in whatever numbering FPP is *currently* using for
+        the running playlist (see ShowStatus.position). `repeat` keeps looping
+        on (None = on: a show that stops after a vote is worse than one that
+        loops). `fresh` stops the running playlist first so FPP reloads the
+        whole list from its file — the only way to reach an item that a
+        previous jump re-based out of the running list."""
         ...
 
 

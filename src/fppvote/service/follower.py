@@ -290,7 +290,37 @@ class Follower:
                  "to %s now", round_id, winner)
         self._play(playlist_name, winner)
 
-    def _play(self, playlist_name: str | None, song_key: str) -> None:
+    def _runtime_target(self, playlist_name: str, file_index: int,
+                        status: ShowStatus | None) -> tuple[int, bool]:
+        """Translate a position in the playlist FILE into the number FPP wants.
+
+        FPP 9.3 re-bases the running list on every "Start Playlist At Item":
+        after a jump to item 39 its status reads index 1 / count 27 and a later
+        "item 26" means the 26th of that tail, not file item 26 (observed
+        2026-12-01: a vote for file item 26, Mele Kalikimaka, played the last
+        song of the tail instead — and no error is ever logged, FPP just says
+        OK). So: offset = (file position of what is playing now) - (FPP's own
+        index for it). Returns (index, fresh); `fresh` means the winner sits
+        before the running list's start, so the playlist must be reloaded from
+        its file (stop + start) to reach it."""
+        if status is None or not status.position or not status.sequence_name:
+            return file_index, False           # nothing to translate against
+        entries = {e.index: e for e in self.current_entries(playlist_name)}
+        # The file position of the playing song. Sequence names can repeat in
+        # a playlist; the candidate nearest where FPP says we are wins.
+        here = [i for i, e in entries.items()
+                if e.sequence_name == status.sequence_name]
+        if not here:
+            return file_index, False
+        cur = min((i for i in here if i >= status.position), default=here[0])
+        offset = cur - status.position
+        target = file_index - offset
+        if target < 1 or (status.item_count and target > status.item_count):
+            return file_index, True
+        return target, False
+
+    def _play(self, playlist_name: str | None, song_key: str,
+              status: ShowStatus | None = None) -> None:
         if not playlist_name:
             log.warning("winner %r decided but no playlist is currently known; "
                         "leaving the show alone", song_key)
@@ -301,7 +331,16 @@ class Follower:
                         "alone", song_key, playlist_name)
             return
         try:
-            self.adapter.start_at_item(playlist_name, index)
+            if status is None:
+                status = self.state.status
+            target, fresh = self._runtime_target(playlist_name, index, status)
+            if target != index or fresh:
+                log.info("jumping to %s: file item %s -> FPP item %s%s", song_key,
+                         index, target, " (fresh reload)" if fresh else "")
+            self.adapter.start_at_item(
+                playlist_name, target,
+                repeat=True if status is None or status.repeat is None else status.repeat,
+                fresh=fresh)
         except FppError as exc:
             # The vote result is lost, the show is not.
             log.error("could not start %r at item %s: %s",

@@ -321,7 +321,9 @@ def test_mqtt_prefers_publishing_but_falls_back_to_http():
 
     failing = MqttFppAdapter(http_adapter(routes), client=FakeMqttClient(rc=1))
     failing.start_at_item("Christmas 2025", 3)
-    assert posted and posted[0]["args"] == ["Christmas 2025", 3]
+    # name, item, repeat, ifNotRunning, scheduleProtected — repeat stays on
+    # and the scheduler is told not to undo the jump (2026-12-01).
+    assert posted and posted[0]["args"] == ["Christmas 2025", "3", "true", "false", "true"]
 
 
 def test_mqtt_ignores_a_malformed_details_payload():
@@ -401,3 +403,19 @@ def test_a_captured_playlist_parses(path):
     entries = parse_playlist(json.loads(path.read_text()))
     assert entries, f"{path.name} produced no entries"
     assert all(e.sequence_name for e in entries)
+
+
+def test_status_reports_fpps_own_position_count_and_repeat():
+    """The handover translates file positions into FPP's running numbering, so
+    the status must carry FPP's index/count (a string in the JSON) and repeat.
+    Shape taken from the live Pi, 2026-12-01, after a jump re-based the list."""
+    from fppvote.fpp.http import parse_status
+    s = parse_status({"status": 1, "status_name": "playing",
+                      "current_playlist": {"playlist": "All_Xmas_Songs",
+                                           "index": "2", "count": "27"},
+                      "current_sequence": "My Favorite Things.fseq",
+                      "repeat_mode": 1, "seconds_remaining": "171"})
+    assert (s.position, s.item_count, s.repeat) == (2, 27, True)
+    idle = parse_status({"status": 0, "status_name": "idle",
+                         "current_playlist": {"playlist": "", "index": "0", "count": "0"}})
+    assert (idle.position, idle.item_count) == (None, None)

@@ -17,6 +17,7 @@ verification that counts.
 from __future__ import annotations
 
 import logging
+import time
 from urllib.parse import quote
 
 import httpx
@@ -97,7 +98,20 @@ def parse_status(payload: dict) -> ShowStatus:
                               "time_elapsed"))
     remaining = _seconds(_first(payload, "seconds_remaining", "time_remaining"))
 
+    cp = payload.get("current_playlist")
+    cp = cp if isinstance(cp, dict) else {}
+
+    def _int(v):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return None
+
+    rep = _int(payload.get("repeat_mode"))
     return ShowStatus(
+        position=_int(cp.get("index")) or None,
+        item_count=_int(cp.get("count")) or None,
+        repeat=None if rep is None else bool(rep),
         status=status,
         playlist_name=playlist or None,
         sequence_name=_first(payload, "current_sequence", "sequence_filename",
@@ -222,19 +236,33 @@ class HttpFppAdapter:
         # Playlist names contain spaces and apostrophes ("New Year's 2026").
         return parse_playlist(self._get(f"/api/playlist/{quote(name, safe='')}"))
 
-    def start_at_item(self, playlist: str, index: int) -> None:
+    def start_at_item(self, playlist: str, index: int, *,
+                      repeat: bool | None = None, schedule_protected: bool = True,
+                      fresh: bool = False) -> None:
         """Jump to a playlist position — how a vote result gets played.
 
-        The only write path in the whole plugin, and the least verified thing
-        in this file: FPP's command names are stable but not something we can
-        confirm without a Pi. If votes tally correctly but nothing ever changes
-        song, start here.
+        Args to FPP: name, item (1-based), repeat, ifNotRunning,
+        scheduleProtected. Verified on the Pi (FPP 9.3, 2026-12-01) to work —
+        but `item` counts in the RUNNING list's own numbering, which a previous
+        jump re-bases (the caller translates; see Follower._runtime_target).
+        Before 2026-12-01 this sent only [name, item]: repeat then defaulted to
+        off, and the next jump landed on the wrong song.
+
+        `fresh` stops the running playlist first (0.4s gap, like FPP-Control-
+        Mobile's switch) so FPP reloads the full list from its file.
         """
         try:
+            if fresh:
+                self._client.get(f"{self.base_url}/api/playlists/stop",
+                                 timeout=self.timeout).raise_for_status()
+                time.sleep(0.4)
             response = self._client.post(
                 f"{self.base_url}/api/command",
                 json={"command": "Start Playlist At Item",
-                      "args": [playlist, int(index)]},
+                      "args": [playlist, str(int(index)),
+                               "false" if repeat is False else "true",
+                               "false",
+                               "true" if schedule_protected else "false"]},
                 timeout=self.timeout,
             )
             response.raise_for_status()

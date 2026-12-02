@@ -25,7 +25,15 @@ class FakeFppAdapter:
     """A playable in-memory FPP."""
 
     def __init__(self, playlists: dict[str, list[PlaylistEntry]] | None = None,
-                 *, version: str = "9.5", playing: str | None = None):
+                 *, version: str = "9.5", playing: str | None = None,
+                 rebase_on_jump: bool = False):
+        # FPP 9.3 (observed on the Pi, 2026-12-01): "Start Playlist At Item N"
+        # on a running playlist makes item N the new item 1 of the running
+        # list, and later item numbers count from there. Off by default so
+        # older tests keep the simple model; the handover tests turn it on.
+        self.rebase_on_jump = rebase_on_jump
+        self.offset = 0              # items dropped from the front of the list
+        self.repeat = True
         self.playlists = playlists or {}
         self._version = version
         self.offline = False
@@ -76,7 +84,7 @@ class FakeFppAdapter:
     # -------------------------------------------------------------- internals
     def _entries(self) -> list[PlaylistEntry]:
         return [e for e in self.playlists.get(self.playlist_name or "", [])
-                if e.enabled]
+                if e.enabled][self.offset:]
 
     def current_entry(self) -> PlaylistEntry | None:
         entries = self._entries()
@@ -116,6 +124,9 @@ class FakeFppAdapter:
             seconds_elapsed=self.elapsed,
             seconds_remaining=max(0.0, entry.duration_seconds - self.elapsed),
             seconds_total=entry.duration_seconds,
+            position=self.position + 1,
+            item_count=len(self._entries()),
+            repeat=self.repeat,
         )
 
     def list_playlists(self) -> list[str]:
@@ -130,15 +141,30 @@ class FakeFppAdapter:
             raise FppError(f"no such playlist: {name!r}")
         return list(self.playlists[name])
 
-    def start_at_item(self, playlist: str, index: int) -> None:
+    def start_at_item(self, playlist: str, index: int, *,
+                      repeat: bool | None = None, schedule_protected: bool = True,
+                      fresh: bool = False) -> None:
         if self.offline:
             raise FppError("FPP is offline (fake)")
         if playlist not in self.playlists:
             raise FppError(f"no such playlist: {playlist!r}")
         self.commands.append((playlist, index))
+        self.fresh_calls = getattr(self, "fresh_calls", 0) + (1 if fresh else 0)
+        self.repeat = repeat is not False
+        running_same = (self.status == STATUS_PLAYING
+                        and self.playlist_name == playlist and not fresh)
+        base = self.offset if running_same else 0
         self.playlist_name = playlist
-        # index is 1-based, matching PlaylistEntry.index and FPP itself.
-        self.position = max(0, int(index) - 1)
+        self.offset = 0
+        # index is 1-based, in the numbering of the running list.
+        if self.rebase_on_jump:
+            enabled = [e for e in self.playlists[playlist] if e.enabled]
+            if not 1 <= int(index) <= len(enabled) - base:
+                raise FppError(f"item {index} is out of range")
+            self.offset = base + int(index) - 1
+            self.position = 0
+        else:
+            self.position = max(0, int(index) - 1)
         self.elapsed = 0.0
         self.status = STATUS_PLAYING
 

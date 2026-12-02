@@ -418,6 +418,22 @@ replaces it when the fetch succeeds, so an unreachable Pi never blanks the page.
 - Page headings use the app's category names (*Rock & Roll*, *Sing-Along*,
   *Kids & Movies*, *Not-So-Christmasy*), not the old hand-typed wording.
 
+### 16. FPP 9.3 re-bases the running playlist on every jump.
+(2026-12-01, found live) `Start Playlist At Item N` on a running playlist makes
+item N the new item 1 of the *running* list, and every later item number counts
+from there — after a jump to file item 39, FPP's status read `index 1 / count
+27` (65 - 38). The old `_play` sent the *file* position, so the second and later
+vote winners landed on the wrong song (a vote for file item 26 played the last
+song of the tail). FPP returns OK and logs nothing, so the service never
+noticed; it also sent no `repeat`, which defaulted off. Fix:
+`Follower._runtime_target` translates file position -> FPP numbering from
+`ShowStatus.position`/`item_count` (new, from `current_playlist.index/count`);
+a winner that sits *before* the running list's start triggers `fresh=True` (stop,
+0.4s, start) so FPP reloads the whole file. Jumps now pass `repeat` (kept on)
+and `scheduleProtected`. `FakeFppAdapter(rebase_on_jump=True)` models the quirk;
+`tests/test_rebase.py` fails without the translation. FPP-Control-Mobile's
+vendored `fpp/` has *not* been re-synced with these changes (VENDORED.md).
+
 ## Reliability is the actual feature
 
 The viewers already like the old broken app. The win is that this one keeps

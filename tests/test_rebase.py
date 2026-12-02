@@ -1,0 +1,60 @@
+"""FPP 9.3 re-bases the running playlist on every "Start Playlist At Item".
+
+Observed on the real Pi, 2026-12-01: after a jump to file item 39 FPP reported
+index 1 / count 27, and a later "item 26" (Mele Kalikimaka in the file) played
+the 26th song of that tail instead. FakeFppAdapter(rebase_on_jump=True) models
+that, so these tests fail on the old follower and pass on the fix.
+"""
+import pytest
+
+from fppvote.catalog.parser import slugify
+from fppvote.fpp import from_catalog
+from fppvote.service.follower import Follower
+from fppvote.service.config import Config
+
+from tests.test_service import CHRISTMAS, PLAYLIST   # the 65-song fixture
+
+
+@pytest.fixture
+def rig(curated, db_path):
+    curated.update_show("christmas", playlist_name=PLAYLIST)
+    fpp = from_catalog({PLAYLIST: list(CHRISTMAS)}, rebase_on_jump=True)
+    fpp.start_at_item(PLAYLIST, 1)
+    cfg = Config(db_path=db_path, handover_lead_seconds=2.0, poll_seconds=3600)
+    return Follower(curated, fpp, cfg), fpp, curated
+
+
+def test_every_jump_lands_on_the_winner_even_after_a_rebase(rig, curated):
+    follower, fpp, store = rig
+    keys = [slugify(e.sequence_name) for e in fpp.playlists[PLAYLIST]]
+    # winners far apart and in both directions — forward, backward, forward
+    for want in (keys[39], keys[25], keys[10], keys[50]):
+        follower.tick()
+        rnd = store.current_round()
+        store.cast_vote(rnd.round_id, "voter-a", want)
+        left = fpp.get_status().seconds_remaining
+        fpp.tick(left - 1.0)                 # inside the 2s lead window
+        follower.tick()
+        assert slugify(fpp.get_status().sequence_name) == want, want
+
+
+def test_repeat_stays_on_after_a_jump(rig):
+    follower, fpp, store = rig
+    follower.tick()
+    rnd = store.current_round()
+    store.cast_vote(rnd.round_id, "voter-a", slugify(fpp.playlists[PLAYLIST][20].sequence_name))
+    fpp.tick(fpp.get_status().seconds_remaining - 1.0)
+    follower.tick()
+    assert fpp.repeat is True
+
+
+def test_a_winner_before_the_running_list_triggers_a_fresh_reload(rig):
+    follower, fpp, store = rig
+    fpp.start_at_item(PLAYLIST, 40)          # re-bases: items 1..39 now unreachable
+    follower.tick()
+    want = slugify(fpp.playlists[PLAYLIST][4].sequence_name)    # file item 5
+    store.cast_vote(store.current_round().round_id, "voter-a", want)
+    fpp.tick(fpp.get_status().seconds_remaining - 1.0)
+    follower.tick()
+    assert slugify(fpp.get_status().sequence_name) == want
+    assert fpp.fresh_calls == 1

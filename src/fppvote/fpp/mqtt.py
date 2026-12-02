@@ -193,9 +193,17 @@ class MqttFppAdapter:
     def get_playlist(self, name: str) -> list[PlaylistEntry]:
         return self.http.get_playlist(name)
 
-    def start_at_item(self, playlist: str, index: int) -> None:
+    def start_at_item(self, playlist: str, index: int, *,
+                      repeat: bool | None = None, schedule_protected: bool = True,
+                      fresh: bool = False) -> None:
         """Publish, then fall back to HTTP. A vote result that never reaches
-        FPP is the one failure a viewer actually notices."""
+        FPP is the one failure a viewer actually notices. A `fresh` reload (or
+        any call that must carry repeat/protection) goes over HTTP — MQTT's
+        startPosition has neither."""
+        if fresh or repeat is not None or not schedule_protected:
+            return self.http.start_at_item(
+                playlist, index, repeat=repeat,
+                schedule_protected=schedule_protected, fresh=fresh)
         if self._client is not None:
             try:
                 topic = f"{self.topic_root}/set/playlist/{playlist}/startPosition"
