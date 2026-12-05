@@ -16,8 +16,12 @@ this is how it gets tested.
 """
 from __future__ import annotations
 
+import random
+from dataclasses import replace
+
 from .adapter import (
-    STATUS_IDLE, STATUS_PLAYING, UNREACHABLE, FppError, PlaylistEntry, ShowStatus,
+    STATUS_IDLE, STATUS_PLAYING, UNREACHABLE, FppError, PlaylistEntry,
+    RunningPlaylist, ShowStatus,
 )
 
 
@@ -26,7 +30,13 @@ class FakeFppAdapter:
 
     def __init__(self, playlists: dict[str, list[PlaylistEntry]] | None = None,
                  *, version: str = "9.5", playing: str | None = None,
-                 rebase_on_jump: bool = False):
+                 rebase_on_jump: bool = False, randomize: bool = False,
+                 seed: int = 1):
+        # FPP's "Randomize: once at load": shuffled when the playlist loads,
+        # kept across jumps, and item numbers count in the shuffled order.
+        self.randomize = randomize
+        self._rng = random.Random(seed)
+        self._order: list[PlaylistEntry] | None = None
         # FPP 9.3 (observed on the Pi, 2026-12-01): "Start Playlist At Item N"
         # on a running playlist makes item N the new item 1 of the running
         # list, and later item numbers count from there. Off by default so
@@ -83,6 +93,8 @@ class FakeFppAdapter:
 
     # -------------------------------------------------------------- internals
     def _entries(self) -> list[PlaylistEntry]:
+        if self._order is not None:
+            return self._order[self.offset:]
         return [e for e in self.playlists.get(self.playlist_name or "", [])
                 if e.enabled][self.offset:]
 
@@ -141,6 +153,16 @@ class FakeFppAdapter:
             raise FppError(f"no such playlist: {name!r}")
         return list(self.playlists[name])
 
+    def get_running_playlist(self) -> RunningPlaylist | None:
+        if self.offline:
+            raise FppError("FPP is offline (fake)")
+        if self.status != STATUS_PLAYING:
+            return None
+        return RunningPlaylist(
+            tuple(replace(e, index=i)
+                  for i, e in enumerate(self._entries(), start=1)),
+            repeat=self.repeat)
+
     def start_at_item(self, playlist: str, index: int, *,
                       repeat: bool | None = None, schedule_protected: bool = True,
                       fresh: bool = False) -> None:
@@ -156,6 +178,17 @@ class FakeFppAdapter:
         base = self.offset if running_same else 0
         self.playlist_name = playlist
         self.offset = 0
+        if self.randomize:
+            if not running_same:
+                # As FPP 9.3: starting at item N from cold trims to N first,
+                # then shuffles what is left.
+                loaded = [e for e in self.playlists[playlist]
+                          if e.enabled][max(0, int(index) - 1):]
+                self._rng.shuffle(loaded)
+                self._order, index = loaded, 1
+                base = 0
+        else:
+            self._order = None
         # index is 1-based, in the numbering of the running list.
         if self.rebase_on_jump:
             enabled = [e for e in self.playlists[playlist] if e.enabled]

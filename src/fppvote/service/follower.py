@@ -38,11 +38,16 @@ from dataclasses import dataclass, field
 from ..catalog.parser import clean_title, slugify
 from ..db import Store
 from ..fpp import (
-    STATUS_IDLE, STATUS_PLAYING, STATUS_UNKNOWN, FppError, PlaylistEntry, ShowStatus,
+    STATUS_IDLE, STATUS_PLAYING, STATUS_UNKNOWN, FppError, PlaylistEntry, RunningPlaylist,
+    ShowStatus,
 )
 from .config import Config
 
 log = logging.getLogger(__name__)
+
+# How long to wait for FPP to load a playlist again after a stop + start.
+RELOAD_ATTEMPTS = 10
+RELOAD_WAIT_SECONDS = 0.3
 
 
 def normalise_playlist_name(name: str | None) -> str:
@@ -111,13 +116,16 @@ class FollowerState:
 
 class Follower:
     def __init__(self, store: Store, adapter, config: Config,
-                 clock=time.monotonic):
+                 clock=time.monotonic, sleep=time.sleep):
         self.store = store
         self.adapter = adapter
         self.config = config
         self.state = FollowerState()
         self._clock = clock
         self._playlist_cache: dict[str, tuple[float, list[PlaylistEntry]]] = {}
+        self._sleep = sleep
+        self._running_order: list[str] = []
+        self._running_order_round: int | None = None
 
     # --------------------------------------------------------- live playlist
     def current_entries(self, playlist_name: str) -> list[PlaylistEntry]:
@@ -142,6 +150,31 @@ class Follower:
         whenever a song is added, which is the bug in the old plugin."""
         return {self.store.resolve_key(slugify(e.sequence_name)): e.index
                 for e in self.current_entries(playlist_name) if e.enabled}
+
+    def running_playlist(self) -> RunningPlaylist | None:
+        """What FPP has loaded, in the order it will play. Never cached: with
+        Randomize on it changes every time the playlist loads."""
+        try:
+            return self.adapter.get_running_playlist()
+        except FppError as exc:
+            log.warning("could not read the running playlist: %s", exc)
+            return None
+
+    def _key_of(self, entry: PlaylistEntry) -> str:
+        return self.store.resolve_key(slugify(entry.sequence_name))
+
+    def _in_playing_order(self, keys: list[str], round_id: int) -> list[str]:
+        """The same keys, arranged as FPP is running them, for the voter
+        page's "Playing order" sort. Read once per round. Anything FPP does
+        not list keeps its saved-file order at the end."""
+        if round_id != self._running_order_round:
+            running = self.running_playlist()
+            if running:
+                self._running_order = [self._key_of(e) for e in running.entries]
+                self._running_order_round = round_id
+        wanted = set(keys)
+        ordered = [k for k in self._running_order if k in wanted]
+        return list(dict.fromkeys(ordered + keys))
 
     def resolve_display_show(self, voteable_keys: list[str]):
         """Best guess at "what does tonight feel like" for the header text
@@ -208,13 +241,12 @@ class Follower:
         entries = self.current_entries(status.playlist_name or "")
         candidate_keys = voteable_keys_from_entries(entries, self.store)
         catalog = self.store.voteable_catalog(candidate_keys)
-        # Playlist order preserved — see FollowerState.voteable_keys.
         voteable_keys = [k for k in candidate_keys if k in catalog]
-        self.state.voteable_keys = tuple(voteable_keys)
 
         display_show = self.resolve_display_show(voteable_keys)
         self.state.show_id = display_show.show_id if display_show else None
         if display_show is None:
+            self.state.voteable_keys = tuple(voteable_keys)
             # No show row at all to hang a round on — see the empty-database
             # guard above; list_shows(active_only=True) was non-empty a
             # moment ago, so this only happens if it changed mid-tick.
@@ -226,6 +258,9 @@ class Follower:
         previous_id = self.state.round_id
         rnd = self.store.ensure_round(display_show.show_id, key)
         self.state.round_id = rnd.round_id
+        # Playing order preserved — see FollowerState.voteable_keys.
+        self.state.voteable_keys = tuple(
+            self._in_playing_order(voteable_keys, rnd.round_id))
 
         if rnd.round_id != previous_id and previous_id is not None:
             self._late_handover(status.playlist_name, previous_id, now_playing=key)
@@ -330,21 +365,75 @@ class Follower:
             log.warning("winner %r is not in playlist %r; leaving the show "
                         "alone", song_key, playlist_name)
             return
+        if status is None:
+            status = self.state.status
         try:
-            if status is None:
-                status = self.state.status
-            target, fresh = self._runtime_target(playlist_name, index, status)
-            if target != index or fresh:
-                log.info("jumping to %s: file item %s -> FPP item %s%s", song_key,
-                         index, target, " (fresh reload)" if fresh else "")
-            self.adapter.start_at_item(
-                playlist_name, target,
-                repeat=True if status is None or status.repeat is None else status.repeat,
-                fresh=fresh)
+            running = self.running_playlist()
+            if running is None:
+                self._play_from_file_position(playlist_name, song_key, index, status)
+                return
+            target = self._running_position(running, song_key)
+            if target is not None:
+                log.info("jumping to %s: file item %s, running item %s",
+                         song_key, index, target)
+                # The repeat flag must match the running list's, or FPP
+                # reloads the playlist instead of jumping within it.
+                self.adapter.start_at_item(playlist_name, target,
+                                           repeat=self._repeat(running, status))
+                return
+            self._reload_and_play(playlist_name, song_key,
+                                  self._repeat(running, status))
         except FppError as exc:
             # The vote result is lost, the show is not.
-            log.error("could not start %r at item %s: %s",
-                      song_key, index, exc)
+            log.error("could not start %r: %s", song_key, exc)
+
+    def _running_position(self, running: RunningPlaylist, song_key: str) -> int | None:
+        return next((e.index for e in running.entries
+                     if e.enabled and self._key_of(e) == song_key), None)
+
+    @staticmethod
+    def _repeat(running: RunningPlaylist, status: ShowStatus | None) -> bool:
+        for value in (running.repeat, status.repeat if status else None):
+            if value is not None:
+                return value
+        return True
+
+    def _reload_and_play(self, playlist_name: str, song_key: str,
+                         repeat: bool) -> None:
+        """The winner is not in the running list (it was started partway
+        through). Restart from item 1 so FPP loads the whole playlist, find
+        where the winner landed, then jump there. Starting directly at an item
+        would trim the list again, and with Randomize on would shuffle what is
+        left and play something else."""
+        log.info("%s is not in the running list; reloading %r", song_key,
+                 playlist_name)
+        self.adapter.start_at_item(playlist_name, 1, repeat=repeat, fresh=True)
+        for _ in range(RELOAD_ATTEMPTS):
+            running = self.running_playlist()
+            if running:
+                target = self._running_position(running, song_key)
+                if target is not None:
+                    if target != 1:
+                        self.adapter.start_at_item(
+                            playlist_name, target,
+                            repeat=self._repeat(running, None))
+                    return
+            self._sleep(RELOAD_WAIT_SECONDS)
+        log.error("reloaded %r but could not find %r in it", playlist_name,
+                  song_key)
+
+    def _play_from_file_position(self, playlist_name: str, song_key: str,
+                                 index: int, status: ShowStatus | None) -> None:
+        """Only when FPP will not say what it has loaded. Correct for a
+        playlist playing in saved order; with Randomize on it can miss."""
+        target, fresh = self._runtime_target(playlist_name, index, status)
+        log.warning("running order unavailable; jumping to %s by saved "
+                    "position %s -> item %s%s", song_key, index, target,
+                    " (fresh reload)" if fresh else "")
+        self.adapter.start_at_item(
+            playlist_name, target,
+            repeat=True if status is None or status.repeat is None else status.repeat,
+            fresh=fresh)
 
     # -------------------------------------------------------------- version
     def refresh_version(self) -> None:

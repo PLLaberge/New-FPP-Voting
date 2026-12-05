@@ -143,3 +143,8 @@ MQTT_MESSAGES = [
     ("playlist_details", '{"playlist": "Christmas 2025", '
                          '"secondsElapsed": 47, "secondsRemaining": 130}'),
 ]
+
+# /api/fppd/playlist/config while playing. CONSTRUCTED from FPP 9.3's source
+# (Playlist::GetConfig), not captured.
+RUNNING_CHRISTMAS = {**PLAYLIST_CHRISTMAS, "repeat": 1, "random": 1,
+                     "currentState": "playing", "Status": "OK"}

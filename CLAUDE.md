@@ -439,6 +439,23 @@ and `scheduleProtected`. `FakeFppAdapter(rebase_on_jump=True)` models the quirk;
 `tests/test_rebase.py` fails without the translation. FPP-Control-Mobile's
 vendored `fpp/` has *not* been re-synced with these changes (VENDORED.md).
 
+### 17. Votes are placed by FPP's running order, not the saved playlist file.
+(2026-12-05) `All_Xmas_Songs` runs with FPP's "Randomize: once at load"
+(`random: 1`), and Paulin wants any playlist setting to work. FPP shuffles in
+memory; "Start Playlist At Item N" and the status index both count in that
+shuffled order (FPP 9.3 `Playlist.cpp`), so saved-file positions played the
+wrong song. `Follower._play` now reads `GET /api/fppd/playlist/config`
+(`adapter.get_running_playlist`) at the moment of the jump, never cached, and
+passes that list's own `repeat` flag: a mismatched flag makes FPP reload
+instead of jumping. A winner missing from the running list (started partway
+through) triggers stop + start at item **1**, then a jump; starting cold at
+item N trims the list and then shuffles the remainder. If FPP will not report
+the running list, section 16's file-position translation is the fallback. The
+saved file still decides *what* is voteable; the running list also orders the
+voter page's "Playing order" sort (read once per round). The playing response
+shape is taken from FPP's source (only the idle one has been seen from the
+Pi); it needs a live check.
+
 ## Reliability is the actual feature
 
 The viewers already like the old broken app. The win is that this one keeps

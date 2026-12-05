@@ -19,7 +19,8 @@ import pytest
 from fppvote.fpp import (
     STATUS_IDLE, STATUS_PLAYING, STATUS_STOPPING, STATUS_UNKNOWN,
     FakeFppAdapter, FppAdapter, FppError, HttpFppAdapter, MqttFppAdapter,
-    PlaylistEntry, from_catalog, major_minor, parse_playlist, parse_status,
+    PlaylistEntry, from_catalog, major_minor, parse_playlist,
+    parse_running_playlist, parse_status,
     untested_version_warning,
 )
 from tests.fixtures import fpp_responses as R
@@ -47,6 +48,8 @@ def _routes(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=R.SYSTEM_INFO)
     if path == "/api/playlists":
         return httpx.Response(200, json=R.PLAYLISTS)
+    if path == "/api/fppd/playlist/config":
+        return httpx.Response(200, json=R.RUNNING_CHRISTMAS)
     if path.startswith("/api/playlist/"):
         return httpx.Response(200, json=R.PLAYLIST_CHRISTMAS)
     if path == "/api/command":
@@ -122,6 +125,29 @@ def test_a_playlist_reads_back_as_entries(adapter):
     assert all(e.sequence_name.endswith(".fseq") for e in entries)
     assert [e.index for e in entries] == list(range(1, len(entries) + 1))
     assert all(e.duration_seconds > 0 for e in entries)
+
+
+def test_running_playlist_numbers_items_from_one(adapter):
+    running = adapter.get_running_playlist()
+    assert running.entries[0].index == 1
+    assert running.entries[0].sequence_name.endswith(".fseq")
+
+
+def test_running_playlist_counts_the_lead_in_and_reads_nested_names():
+    running = parse_running_playlist({
+        "repeat": 1,
+        "leadIn": [{"type": "pause"}],
+        "mainPlaylist": [{"type": "pause"},
+                         {"type": "both", "sequence": {"sequenceName": "Zero.fseq"}}],
+    })
+    assert [(e.index, e.sequence_name) for e in running.entries] == [(3, "Zero.fseq")]
+    assert running.repeat is True
+
+
+def test_an_idle_fpp_has_no_running_playlist():
+    # Verbatim from the Pi (FPP 9.3) while idle, 2026-12-05.
+    assert parse_running_playlist(
+        {"Message": "", "Status": "OK", "respCode": 200}) is None
 
 
 def test_start_at_item_is_accepted(adapter):

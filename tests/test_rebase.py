@@ -58,3 +58,59 @@ def test_a_winner_before_the_running_list_triggers_a_fresh_reload(rig):
     follower.tick()
     assert slugify(fpp.get_status().sequence_name) == want
     assert fpp.fresh_calls == 1
+
+
+# ------------------------------------------------------------ Randomize on
+def _vote_and_hand_over(follower, fpp, store, want):
+    follower.tick()
+    store.cast_vote(store.current_round().round_id, "voter-a", want)
+    fpp.tick(fpp.get_status().seconds_remaining - 1.0)
+    follower.tick()
+
+
+@pytest.fixture
+def shuffled(curated, db_path):
+    fpp = from_catalog({PLAYLIST: list(CHRISTMAS)}, randomize=True)
+    fpp.start_at_item(PLAYLIST, 1)
+    cfg = Config(db_path=db_path, handover_lead_seconds=2.0, poll_seconds=3600)
+    return Follower(curated, fpp, cfg, sleep=lambda _s: None), fpp, curated
+
+
+def _keys(entries):
+    return [slugify(e.sequence_name) for e in entries]
+
+
+def test_winners_play_from_a_shuffled_playlist(shuffled):
+    follower, fpp, store = shuffled
+    saved = _keys(fpp.playlists[PLAYLIST])
+    assert _keys(fpp.get_running_playlist().entries) != saved
+    for want in (saved[39], saved[25], saved[10], saved[50]):
+        _vote_and_hand_over(follower, fpp, store, want)
+        assert slugify(fpp.get_status().sequence_name) == want, want
+    assert getattr(fpp, "fresh_calls", 0) == 0     # never needed a restart
+
+
+def test_a_truncated_shuffled_list_is_reloaded_then_jumped(shuffled):
+    follower, fpp, store = shuffled
+    fpp.start_at_item(PLAYLIST, 60, fresh=True)    # only 6 songs loaded
+    loaded = set(_keys(fpp.get_running_playlist().entries))
+    want = next(k for k in _keys(fpp.playlists[PLAYLIST]) if k not in loaded)
+    _vote_and_hand_over(follower, fpp, store, want)
+    assert slugify(fpp.get_status().sequence_name) == want
+    assert len(fpp.get_running_playlist().entries) == len(CHRISTMAS)
+
+
+def test_playing_order_follows_the_shuffle(shuffled):
+    follower, fpp, _store = shuffled
+    follower.tick()
+    running = _keys(fpp.get_running_playlist().entries)
+    shown = list(follower.state.voteable_keys)
+    assert shown == [k for k in running if k in set(shown)]
+
+
+def test_without_the_running_list_the_saved_position_is_used(rig):
+    follower, fpp, store = rig
+    fpp.get_running_playlist = lambda: None
+    want = _keys(fpp.playlists[PLAYLIST])[30]
+    _vote_and_hand_over(follower, fpp, store, want)
+    assert slugify(fpp.get_status().sequence_name) == want
