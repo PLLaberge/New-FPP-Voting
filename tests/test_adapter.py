@@ -445,3 +445,14 @@ def test_status_reports_fpps_own_position_count_and_repeat():
     idle = parse_status({"status": 0, "status_name": "idle",
                          "current_playlist": {"playlist": "", "index": "0", "count": "0"}})
     assert (idle.position, idle.item_count) == (None, None)
+
+
+def test_the_captured_running_playlist_parses():
+    """Captured from the Pi (FPP 9.3) while All_Xmas_Songs played shuffled."""
+    payload = json.loads(
+        (CAPTURED / "running_playlist_all-xmas-songs_9.3.json").read_text())
+    running = parse_running_playlist(payload)
+    assert [e.index for e in running.entries] == list(range(1, 67))
+    assert running.repeat is True
+    assert all(e.sequence_name.endswith(".fseq") and e.media_name
+               for e in running.entries)

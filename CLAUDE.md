@@ -452,9 +452,10 @@ through) triggers stop + start at item **1**, then a jump; starting cold at
 item N trims the list and then shuffles the remainder. If FPP will not report
 the running list, section 16's file-position translation is the fallback. The
 saved file still decides *what* is voteable; the running list also orders the
-voter page's "Playing order" sort (read once per round). The playing response
-shape is taken from FPP's source (only the idle one has been seen from the
-Pi); it needs a live check.
+voter page's "Playing order" sort (read once per round). Verified live on the Pi
+2026-12-05: a forward and a backward vote jump both played the winner from a
+shuffled list, order and repeat unchanged; the response is captured in
+`tests/fixtures/captured/`.
 
 ## Reliability is the actual feature
 
