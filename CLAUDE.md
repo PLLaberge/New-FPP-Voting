@@ -122,6 +122,13 @@ allowance, one cooldown, one set of rounds.
   alternative rather than skipping the winner — a silently unplayed winner is
   the one outcome neither option may produce.
 
+**A song chosen by hand is never overridden** (2026-12-15, seen live: a Play a
+Song request was replaced a moment later by the interrupted song's winner). The
+late jump happens only when the previous song had about run out *and* the new
+one is what FPP would have played next (`Follower._ended_by_itself`).
+Otherwise the interrupted song's votes are dropped — Paulin's call: they treat
+a manual pick as a special request and tell viewers to vote again during it.
+
 Enforced in `db/store.py`, not in the service. `cast_vote` does its
 count-then-insert inside `BEGIN IMMEDIATE`, because the unique index catches an
 exact double-submit but cannot catch "allowance 3, four different songs" — two

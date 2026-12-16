@@ -114,6 +114,11 @@ class FollowerState:
     voteable_keys: tuple[str, ...] = ()
 
 
+# How much of a song may be left, beyond the lead time, when we last saw it for
+# the change to still count as it ending by itself.
+LATE_SLACK_SECONDS = 5.0
+
+
 class Follower:
     def __init__(self, store: Store, adapter, config: Config,
                  clock=time.monotonic, sleep=time.sleep):
@@ -126,6 +131,9 @@ class Follower:
         self._sleep = sleep
         self._running_order: list[str] = []
         self._running_order_round: int | None = None
+        # The last playing status we acted on, and when — to tell a song that
+        # ended from one somebody changed by hand.
+        self._last_playing: tuple[ShowStatus, float] | None = None
 
     # --------------------------------------------------------- live playlist
     def current_entries(self, playlist_name: str) -> list[PlaylistEntry]:
@@ -233,6 +241,7 @@ class Follower:
         if status.status == STATUS_IDLE:
             self.store.close_open_round()
             self.state.round_id = None
+            self._last_playing = None
             return self.state
 
         if status.status != STATUS_PLAYING or not status.sequence_name:
@@ -262,7 +271,9 @@ class Follower:
         self.state.voteable_keys = tuple(
             self._in_playing_order(voteable_keys, rnd.round_id))
 
-        if rnd.round_id != previous_id and previous_id is not None:
+        previous, self._last_playing = self._last_playing, (status, self._clock())
+        if (rnd.round_id != previous_id and previous_id is not None
+                and self._ended_by_itself(previous, status)):
             self._late_handover(status.playlist_name, previous_id, now_playing=key)
 
         self._maybe_hand_over(status.playlist_name, rnd, status)
@@ -304,6 +315,33 @@ class Follower:
             return                       # nobody voted; let the playlist run on
         self.store.set_winner(rnd.round_id, winner)
         self._play(playlist_name, winner)
+
+    def _ended_by_itself(self, previous: tuple[ShowStatus, float] | None,
+                         status: ShowStatus) -> bool:
+        """Did FPP move on by itself, or did someone choose this song?
+
+        A hand-picked song (the controller's Play a Song, Next on the master)
+        must be left alone: jumping to the interrupted song's vote winner
+        replaces what was just asked for (seen live 2026-12-15). Those votes
+        are dropped. Both have to hold, because a pick made as a song is
+        finishing passes the time test alone, and Next pressed mid-song passes
+        the order test alone.
+        """
+        if previous is None:
+            return False
+        before, seen_at = previous
+        left = before.seconds_remaining - (self._clock() - seen_at)
+        if left > self.config.handover_lead_seconds + LATE_SLACK_SECONDS:
+            return False
+        running = self.running_playlist()
+        if running is None:
+            return True             # no order to compare with; trust the clock
+        names = [e.sequence_name for e in running.entries if e.enabled]
+        here = [i for i, n in enumerate(names) if n == before.sequence_name]
+        # After the last item anything can follow: FPP may reload and reshuffle.
+        return not here or any(
+            i == len(names) - 1 or names[i + 1] == status.sequence_name
+            for i in here)
 
     def _late_handover(self, playlist_name: str | None, round_id: int, now_playing: str) -> None:
         """The fallback: the song changed before we got to jump.

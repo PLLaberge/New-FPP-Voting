@@ -337,20 +337,56 @@ def test_nobody_voting_leaves_the_playlist_alone(follower, fpp):
 def test_a_missed_window_still_plays_the_winner(curated, fpp, config):
     """The degradation Paulin accepted: if the lead window is missed the jump
     happens late rather than the winner being silently dropped."""
-    follower = Follower(curated, fpp, config)
-    fpp.start_at_item(PLAYLIST, 1)
-    follower.tick()
-    rnd = curated.current_round()
-    winner = next(s.key for s in curated.list_show_songs("christmas")
-                  if s.key not in curated.locked_keys())
-    curated.cast_vote(rnd.round_id, "alice", winner)
+    follower, rnd, winner, play = _voted_round(curated, fpp, config)
 
     # jump clean over the lead window, as a skipped poll would
-    fpp.play_to_end_of_song()
+    play(fpp.get_status().seconds_remaining - 3.0)
+    follower.tick()
+    play(3.0)
     follower.tick()
 
     assert playing_key(fpp) == winner
     assert curated.get_round(rnd.round_id).winner_key == winner
+
+
+def _voted_round(store, fpp, config):
+    """A follower part-way into song 1 with one vote waiting. `play` moves the
+    show and the follower's clock together, as real time does."""
+    now = [0.0]
+    follower = Follower(store, fpp, config, clock=lambda: now[0])
+    fpp.start_at_item(PLAYLIST, 1)
+    follower.tick()
+    rnd = store.current_round()
+    winner = slugify(fpp.playlists[PLAYLIST][20].sequence_name)
+    store.cast_vote(rnd.round_id, "alice", winner)
+
+    def play(seconds):
+        now[0] += seconds
+        fpp.tick(seconds)
+
+    return follower, rnd, winner, play
+
+
+@pytest.mark.parametrize("seconds_left, item", [
+    (100.0, 30),   # Play a Song, mid-song
+    (100.0, 2),    # Next on the master, mid-song
+    (3.0, 30),     # Play a Song as the song is finishing
+])
+def test_a_song_chosen_by_hand_is_not_overridden_by_the_vote(
+        curated, fpp, config, seconds_left, item):
+    """Seen live 2026-12-15: a Play a Song request was replaced a moment later
+    by the interrupted song's vote winner. Those votes are dropped."""
+    follower, rnd, _winner, play = _voted_round(curated, fpp, config)
+    play(fpp.get_status().seconds_remaining - seconds_left)
+    follower.tick()
+
+    fpp.start_at_item(PLAYLIST, item)
+    chosen = playing_key(fpp)
+    play(1.0)
+    follower.tick()
+
+    assert playing_key(fpp) == chosen
+    assert curated.get_round(rnd.round_id).winner_key is None
 
 
 def test_votes_survive_fpp_vanishing_mid_song(follower, curated, fpp):
