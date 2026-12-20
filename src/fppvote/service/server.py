@@ -145,8 +145,10 @@ def build_state(store: Store, follower: Follower) -> dict:
         for i, key in enumerate(state.voteable_keys) if key in catalog
     ]
     # The chip list voters see, not the full vocabulary of every show: only
-    # categories actually carried by a song in tonight's playlist.
-    categories = sorted({c for info in catalog.values() for c in info["categories"]})
+    # categories actually carried by a song in tonight's playlist, in the
+    # order set on the admin page (categories.sort_order) — not alphabetical.
+    carried = {c for info in catalog.values() for c in info["categories"]}
+    categories = [c for c in store.list_categories() if c in carried]
 
     status = state.status
     playing_key = None
