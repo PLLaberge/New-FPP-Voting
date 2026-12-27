@@ -114,3 +114,40 @@ def test_without_the_running_list_the_saved_position_is_used(rig):
     want = _keys(fpp.playlists[PLAYLIST])[30]
     _vote_and_hand_over(follower, fpp, store, want)
     assert slugify(fpp.get_status().sequence_name) == want
+
+
+# ------------------------------------------- FPP 10.3+: numbers are saved rows
+@pytest.fixture(params=[True, False], ids=["randomize", "in-order"])
+def fpp10(request, curated, db_path):
+    fpp = from_catalog({PLAYLIST: list(CHRISTMAS)}, version="10.6",
+                       randomize=request.param)
+    fpp.start_at_item(PLAYLIST, 1)
+    cfg = Config(db_path=db_path, handover_lead_seconds=2.0, poll_seconds=3600)
+    return Follower(curated, fpp, cfg, sleep=lambda _s: None), fpp, curated
+
+
+def test_winners_play_on_fpp_10(fpp10):
+    """Sending the running position here, as 9.3 needs, plays another song."""
+    follower, fpp, store = fpp10
+    saved = _keys(fpp.playlists[PLAYLIST])
+    for want in (saved[39], saved[25], saved[10], saved[50]):
+        _vote_and_hand_over(follower, fpp, store, want)
+        assert slugify(fpp.get_status().sequence_name) == want, want
+    assert getattr(fpp, "fresh_calls", 0) == 0
+
+
+def test_fpp_10_jump_does_not_need_the_running_list(fpp10):
+    follower, fpp, store = fpp10
+    fpp.get_running_playlist = lambda: None
+    want = _keys(fpp.playlists[PLAYLIST])[30]
+    _vote_and_hand_over(follower, fpp, store, want)
+    assert slugify(fpp.get_status().sequence_name) == want
+
+
+@pytest.mark.parametrize("version,expected", [
+    ("9.3", False), ("9.5", False), ("10.2", False), ("10.3", True),
+    ("10.6", True), ("10.6.1", True), ("v10.10", True), ("11.0", True),
+    ("11", True), ("unknown", False), ("", False)])
+def test_which_fpp_counts_saved_rows(version, expected):
+    from fppvote.fpp import jumps_by_saved_row
+    assert jumps_by_saved_row(version) is expected

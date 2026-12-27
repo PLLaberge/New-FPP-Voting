@@ -25,7 +25,7 @@ import httpx
 from .adapter import (
     STATUS_IDLE, STATUS_PLAYING, STATUS_STOPPING, STATUS_UNKNOWN, UNREACHABLE,
     FppError, PlaylistEntry, RunningPlaylist,
-    ShowStatus,
+    ShowStatus, jumps_by_saved_row,
 )
 
 log = logging.getLogger(__name__)
@@ -108,6 +108,14 @@ def parse_status(payload: dict) -> ShowStatus:
         except (TypeError, ValueError):
             return None
 
+    sequence = _first(payload, "current_sequence", "sequence_filename",
+                      "current_sequence_filename")
+    # FPP 10's optional pause between songs reports itself as a sequence called
+    # "Global Pause". It is not a song, and must not open a round.
+    pause = payload.get("global_pause")
+    if isinstance(pause, dict) and pause.get("active"):
+        sequence = None
+
     rep = _int(payload.get("repeat_mode"))
     return ShowStatus(
         position=_int(cp.get("index")) or None,
@@ -115,8 +123,7 @@ def parse_status(payload: dict) -> ShowStatus:
         repeat=None if rep is None else bool(rep),
         status=status,
         playlist_name=playlist or None,
-        sequence_name=_first(payload, "current_sequence", "sequence_filename",
-                             "current_sequence_filename"),
+        sequence_name=sequence,
         media_title=_first(payload, "current_song_title", "media_title", "title"),
         media_artist=_first(payload, "current_song_artist", "media_artist",
                             "artist"),
@@ -133,13 +140,16 @@ def parse_playlist(payload) -> list[PlaylistEntry]:
     reconciler can deactivate a song rather than have it silently vanish, which
     would take its categories and vote history with it.
     """
+    before = 0          # FPP's item numbers count the lead-in's rows first
     if isinstance(payload, dict):
         items = _first(payload, "mainPlaylist", "playlist", "entries", default=[])
+        lead_in = payload.get("leadIn")
+        before = len(lead_in) if isinstance(lead_in, list) else 0
     else:
         items = payload or []
 
     entries = []
-    for index, item in enumerate(items, start=1):
+    for index, item in enumerate(items, start=before + 1):
         if not isinstance(item, dict):
             continue
         sequence = _first(item, "sequenceName", "sequence_name", "sequence")
@@ -278,6 +288,11 @@ class HttpFppAdapter:
 
     def get_running_playlist(self) -> RunningPlaylist | None:
         return parse_running_playlist(self._get("/api/fppd/playlist/config"))
+
+    def items_are_saved_rows(self) -> bool:
+        # Asked each time, not cached: FPP can be upgraded under a running
+        # service, and this is only called when something is about to jump.
+        return jumps_by_saved_row(self.version())
 
     def start_at_item(self, playlist: str, index: int, *,
                       repeat: bool | None = None, schedule_protected: bool = True,

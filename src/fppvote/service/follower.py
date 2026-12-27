@@ -407,6 +407,13 @@ class Follower:
             status = self.state.status
         try:
             running = self.running_playlist()
+            if self.adapter.items_are_saved_rows():
+                # FPP 10.3+: the number is the saved-file row, shuffled or not
+                # (CLAUDE.md section 18). Never the running position.
+                log.info("jumping to %s: saved row %s", song_key, index)
+                self.adapter.start_at_item(playlist_name, index,
+                                           repeat=self._repeat(running, status))
+                return
             if running is None:
                 self._play_from_file_position(playlist_name, song_key, index, status)
                 return
@@ -430,8 +437,9 @@ class Follower:
                      if e.enabled and self._key_of(e) == song_key), None)
 
     @staticmethod
-    def _repeat(running: RunningPlaylist, status: ShowStatus | None) -> bool:
-        for value in (running.repeat, status.repeat if status else None):
+    def _repeat(running: RunningPlaylist | None, status: ShowStatus | None) -> bool:
+        for value in (running.repeat if running else None,
+                      status.repeat if status else None):
             if value is not None:
                 return value
         return True

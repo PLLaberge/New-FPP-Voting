@@ -21,7 +21,7 @@ from dataclasses import replace
 
 from .adapter import (
     STATUS_IDLE, STATUS_PLAYING, UNREACHABLE, FppError, PlaylistEntry,
-    RunningPlaylist, ShowStatus,
+    RunningPlaylist, ShowStatus, jumps_by_saved_row,
 )
 
 
@@ -163,6 +163,24 @@ class FakeFppAdapter:
                   for i, e in enumerate(self._entries(), start=1)),
             repeat=self.repeat)
 
+    def items_are_saved_rows(self) -> bool:
+        return jumps_by_saved_row(self.version())
+
+    def _jump_to_saved_row(self, playlist: str, index: int) -> None:
+        """FPP 10.3+: `index` is a row of the saved file whatever is running,
+        nothing is trimmed, and Randomize plays that row then a new shuffle."""
+        rows = self.playlists[playlist]
+        if not 1 <= int(index) <= len(rows):
+            raise FppError(f"item {index} is out of range")
+        first = rows[int(index) - 1]
+        loaded = [e for e in rows if e.enabled]
+        if self.randomize:
+            rest = [e for e in loaded if e is not first]
+            self._rng.shuffle(rest)
+            loaded = [first] + rest
+        self._order, self.offset = loaded, 0
+        self.position = loaded.index(first)
+
     def start_at_item(self, playlist: str, index: int, *,
                       repeat: bool | None = None, schedule_protected: bool = True,
                       fresh: bool = False) -> None:
@@ -178,6 +196,11 @@ class FakeFppAdapter:
         base = self.offset if running_same else 0
         self.playlist_name = playlist
         self.offset = 0
+        if self.items_are_saved_rows():
+            self._jump_to_saved_row(playlist, index)
+            self.elapsed = 0.0
+            self.status = STATUS_PLAYING
+            return
         if self.randomize:
             if not running_same:
                 # As FPP 9.3: starting at item N from cold trims to N first,

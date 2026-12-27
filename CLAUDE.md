@@ -464,6 +464,28 @@ voter page's "Playing order" sort (read once per round). Verified live on the Pi
 shuffled list, order and repeat unchanged; the response is captured in
 `tests/fixtures/captured/`.
 
+### 18. From FPP 10.3, an item number is a row of the SAVED playlist.
+(2026-12-27, `fpp10` branch. Read from FPP's source and tested against the fake;
+**not yet verified on a real FPP 10**.) Sections 16 and 17 hold only up to FPP
+10.2. FPP 10.3 rewrote `Playlist::Play`: "Start Playlist At Item N" is now row N
+of the saved file (lead-in included) even when Randomize has shuffled the
+running list; FPP plays that row, then reshuffles the rest, and no longer trims
+the list. Sending the running position, as 9.3 needs, plays the wrong song with
+no error. `jumps_by_saved_row(version)` in `fpp/adapter.py` is the one switch,
+asked at each jump via `adapter.items_are_saved_rows()`, so the same code runs
+on both. The status index and `/api/fppd/playlist/config` still use the running
+order, so "Playing order" and "next song" are unaffected.
+- Known limit: if a playlist's rows are inserted, removed or reordered while it
+  is playing, FPP 10 keeps the old rows until it reloads, so a jump can miss.
+- FPP 10's optional pause between songs reports `current_sequence` as "Global
+  Pause"; `parse_status` drops it so it never opens a round.
+- `pluginInfo.json` on this branch sends FPP 10 installs to `fpp10`. Set it back
+  to `main` when the branch is merged. `TESTED_FPP_VERSIONS` stays as it is
+  until a capture of 10.6 *playing* is in `tests/fixtures/captured/`.
+- **The test FPP (192.168.0.171) carries the show's own config.** It was found
+  with E1.31 output to three live controllers and MultiSync both on. Check both
+  are off before starting any playlist there.
+
 ## Reliability is the actual feature
 
 The viewers already like the old broken app. The win is that this one keeps

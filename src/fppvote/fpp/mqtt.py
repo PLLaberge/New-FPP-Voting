@@ -196,6 +196,9 @@ class MqttFppAdapter:
     def get_running_playlist(self) -> RunningPlaylist | None:
         return self.http.get_running_playlist()
 
+    def items_are_saved_rows(self) -> bool:
+        return self.http.items_are_saved_rows()
+
     def start_at_item(self, playlist: str, index: int, *,
                       repeat: bool | None = None, schedule_protected: bool = True,
                       fresh: bool = False) -> None:

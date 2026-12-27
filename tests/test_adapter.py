@@ -456,3 +456,20 @@ def test_the_captured_running_playlist_parses():
     assert running.repeat is True
     assert all(e.sequence_name.endswith(".fseq") and e.media_name
                for e in running.entries)
+
+
+# ------------------------------------------------------------------ FPP 10
+def test_a_global_pause_is_not_a_song():
+    from fppvote.fpp import parse_status
+    body = {"status": 1, "status_name": "playing", "current_sequence": "Global Pause",
+            "global_pause": {"active": True, "configured": True, "duration_ms": 5000}}
+    assert parse_status(body).sequence_name is None
+    body = {**body, "current_sequence": "Zero.fseq", "global_pause": {"active": False}}
+    assert parse_status(body).sequence_name == "Zero.fseq"
+
+
+def test_playlist_item_numbers_count_the_lead_in():
+    from fppvote.fpp import parse_playlist
+    payload = {"leadIn": [{"type": "command"}],
+               "mainPlaylist": [{"sequenceName": "A.fseq"}, {"sequenceName": "B.fseq"}]}
+    assert [e.index for e in parse_playlist(payload)] == [2, 3]
