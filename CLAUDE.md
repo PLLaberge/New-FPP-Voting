@@ -465,8 +465,10 @@ shuffled list, order and repeat unchanged; the response is captured in
 `tests/fixtures/captured/`.
 
 ### 18. From FPP 10.3, an item number is a row of the SAVED playlist.
-(2026-12-27, `fpp10` branch. Read from FPP's source and tested against the fake;
-**not yet verified on a real FPP 10**.) Sections 16 and 17 hold only up to FPP
+(2026-12-27, `fpp10` branch. Read from FPP's source, then verified on the test
+FPP, 10.6: a vote handover on a shuffled and on an in-order playlist, and 12
+Play-a-Song jumps, all played the right song. Five songs, HTTP only: MQTT and
+the scheduler have not been tried on 10.) Sections 16 and 17 hold only up to FPP
 10.2. FPP 10.3 rewrote `Playlist::Play`: "Start Playlist At Item N" is now row N
 of the saved file (lead-in included) even when Randomize has shuffled the
 running list; FPP plays that row, then reshuffles the rest, and no longer trims
@@ -480,8 +482,7 @@ order, so "Playing order" and "next song" are unaffected.
 - FPP 10's optional pause between songs reports `current_sequence` as "Global
   Pause"; `parse_status` drops it so it never opens a round.
 - `pluginInfo.json` on this branch sends FPP 10 installs to `fpp10`. Set it back
-  to `main` when the branch is merged. `TESTED_FPP_VERSIONS` stays as it is
-  until a capture of 10.6 *playing* is in `tests/fixtures/captured/`.
+  to `main` when the branch is merged.
 - **The test FPP (192.168.0.171) carries the show's own config.** It was found
   with E1.31 output to three live controllers and MultiSync both on. Check both
   are off before starting any playlist there.
