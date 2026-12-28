@@ -633,6 +633,31 @@ that repo's `CLAUDE.md`.
   raw.githubusercontent.com link) is only the fallback. Source: FPP's
   `PLUGININFO_FORMAT.md`.
 
+- **Matrix messages and song titles** (Paulin, 2026-12-28). Two projects, no
+  plugin (Paulin's preference over Matrix Scroller), both proven by hand that
+  day on FPP 9.3 and both "ugly", so the look needs design work:
+  1. *Random messages during the show*: "Scan the QR code", "Donate to the Food
+     Bank", "Tune to 99.7" at random intervals. FPP has no random timer, so a
+     script on MasterFPP picks a message (never the same twice running) and
+     sends it, only while the show playlist is playing; FPP's scheduler starts
+     it with Run Script. Still to get from Paulin: wording, how often, how long,
+     songs never to interrupt.
+  2. *Current song title on P5*: title from `now_playing.title` in this app's
+     `/api/state`.
+
+  How: `POST http://<matrix>/api/command` with `{"command": "Overlay Model
+  Effect", "args": ["LED Panels", "Enabled", "Text", "#FFFFFF", "FreeSansBold",
+  "18", "false", "Center", "20", "30", "TUNE TO\n99.7 FM"]}`. After the colour
+  and font: size, anti-alias, position, scroll speed, seconds, text.
+  - Send it to the remotes that drive the panels, not the master: P10
+    192.168.0.100 (96x64) and P5 192.168.0.101 (256x160). Both name the model
+    `LED Panels`. DejaVu fonts are not on them; FreeSansBold is.
+  - Seconds apply only to `Center`; `Right to Left` scrolls once, then clears.
+  - Don't send a message while another is showing: FPP then doesn't switch the
+    overlay off by itself. `Overlay Model State` / `Disabled` clears it.
+  - P5 is a PocketBeagle that struggled with 40fps songs; prefer still text.
+  - Ideas for the look: colour, two-tone layouts, a picture with a real QR code.
+
 ## Known data issues (real, in Paulin's playlists)
 
 - 6 songs have no artist, 23 have no release year. `year=None` means "needs
