@@ -660,8 +660,12 @@ that repo's `CLAUDE.md`.
 
 ## Known data issues (real, in Paulin's playlists)
 
-- 6 songs have no artist, 23 have no release year. `year=None` means "needs
-  review"; it sorts last under a "Year to confirm" heading.
+- ~~6 songs have no artist, 23 have no release year~~ **resolved** (that was the
+  2026-08-15 starting point; Paulin has filled them in). In the 2026-12-28
+  backup every real song has an artist, and only two have no year: *The Movie
+  Medley* and *Toccata and Fugue (Paranormal Remix)*. The other 19 blank rows
+  are lighting-only sequences the follower added when they played, not songs.
+  `year=None` still means "needs review" and sorts last.
 - Two *Carol of the Bells* sequences shorten to the same display title. They
   are distinguished by artist (Monique Danielle / David Foster). A third is
   the Star Wars Imperial March mashup.
