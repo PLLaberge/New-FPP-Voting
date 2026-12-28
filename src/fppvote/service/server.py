@@ -635,12 +635,14 @@ def create_app(config: Config | None = None, *, store: Store | None = None,
 
     @app.get("/api/admin/backup")
     def admin_backup(_: None = Depends(require_admin)):
-        """Download the raw database file — vote history and every curated
+        """Download the whole database as one file — vote history and every curated
         category, in one file. The Cloudflare tunnel credentials are a
         separate, unrelated piece of infrastructure this app has no reason to
         know about; back those up by hand — see docs/DEPLOY.md."""
-        return FileResponse(store.db.path, media_type="application/octet-stream",
-                            filename="fppvote-backup.db")
+        return Response(
+            store.db.snapshot(), media_type="application/octet-stream",
+            headers={"Content-Disposition":
+                     'attachment; filename="fppvote-backup.db"'})
 
     @app.websocket("/ws")
     async def websocket(socket: WebSocket, token: str | None = Query(default=None)):

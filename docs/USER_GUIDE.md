@@ -215,6 +215,10 @@ and every curated category, in one file. Worth doing:
   invasive).
 - Before you do a big batch of category/song cleanup you might regret.
 
+**Backups downloaded before the 2026-12-28 fix can be missing recent days**
+(the button left out changes SQLite had not yet merged into the main file).
+Once this version is installed, download a fresh one.
+
 ### 2.6 Categories
 
 One shared set of category chips for the **whole install** — not one list
