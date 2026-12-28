@@ -626,6 +626,13 @@ that repo's `CLAUDE.md`.
   backup, check it first (integrity, schema version not newer than the code),
   and snapshot the current database before replacing it.
 
+- **Plugin icon for FPP 10's Plugin Manager** (Paulin, 2026-12-28; same item in
+  FPP-Control-Mobile, so design the two as a pair). FPP 10 shows `icon.png` from
+  the plugin repo's root, 128x128 or 256x256; no code needed. Plugins without
+  one get their initials. `iconURL` in `pluginInfo.json` (a
+  raw.githubusercontent.com link) is only the fallback. Source: FPP's
+  `PLUGININFO_FORMAT.md`.
+
 ## Known data issues (real, in Paulin's playlists)
 
 - 6 songs have no artist, 23 have no release year. `year=None` means "needs
