@@ -662,13 +662,20 @@ that repo's `CLAUDE.md`.
   FPP 10.3 deprecated state-changing GET routes and FPP 11 will require POST.
   Here it is one call: `/api/playlists/stop` in `HttpFppAdapter.start_at_item`
   (`fresh=True`). FPP-Control-Mobile has more. The POST form arrived in 10.3, so
-  change it only once no player on 9.x is in use, or fall back to GET.
+  change it only once no player on 9.x is in use, or fall back to GET. FPP 11
+  is expected around summer 2027 (8, 9 and 10 each came out in August or
+  September), so do this in spring 2027 and test against the 11 betas.
 - **Upgrading all controllers to 10.6**: checklist in `docs/FPP10_UPGRADE.md`.
-- **Keep voting to people at the show** (idea, undecided; Paulin 2026-12-28,
+- **Keep voting to people at the show** (in reserve: not needed now, build only
+  if remote voting becomes a problem; Paulin 2026-12-28,
   from Remote Falcon's geofence). Options: ask the phone for its location (needs
   the https address, adds a permission prompt, some viewers will refuse), or a
-  short code shown on a matrix. Settle whether remote voting is a real problem
-  before building either.
+  short code shown on a matrix (the preferred one: no permission prompt).
+- **FPP plugins Paulin wants to try on 10.6** (2026-12-28, none tried yet):
+  Audio Leveler (works with FPP's Normalize), MultiSync Volume (master's volume
+  also controls remotes that play music), PulseMesh (show audio on visitors'
+  phones; uploads the songs to pulsemesh.io, needs an account), Santa Tracker
+  (on P5; mind its CPU). Try them on the test FPP first, one at a time.
 
 ## Known data issues (real, in Paulin's playlists)
 
