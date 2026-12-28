@@ -8,6 +8,9 @@ that the right store call happens for the right route, that validation
 errors come back as 400 rather than a 500, and that the admin gate actually
 gates once a token is configured.
 """
+import sqlite3
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -354,6 +357,27 @@ def test_backup_downloads_the_database_file(client):
     assert r.headers["content-type"] == "application/octet-stream"
     assert "fppvote-backup.db" in r.headers["content-disposition"]
     assert r.content[:16] == b"SQLite format 3\x00"
+
+
+def test_backup_includes_changes_still_in_the_wal(client, curated, tmp_path):
+    """Recent commits live in the -wal file until SQLite checkpoints. Sending
+    only the main file gave backups that were days old (seen 2026-12-28)."""
+    curated.set_setting("backup_probe", "latest")
+    wal = Path(str(curated.db.path) + "-wal")
+    assert wal.stat().st_size > 0      # otherwise this test proves nothing
+
+    copy = tmp_path / "downloaded.db"
+    copy.write_bytes(client.get("/api/admin/backup").content)
+    conn = sqlite3.connect(copy)
+    try:
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        # A self-contained file: nothing about it expects a -wal alongside.
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+        row = conn.execute(
+            "SELECT value FROM settings WHERE key = 'backup_probe'").fetchone()
+    finally:
+        conn.close()
+    assert row is not None and row[0] == "latest"
 
 
 def test_tally_endpoints_require_the_admin_token_when_configured(curated, db_path):

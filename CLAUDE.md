@@ -618,6 +618,14 @@ If FPP-Control-Mobile ever gains "play this song next", it will need a *write*
 here too (a `force-winner` override endpoint) — deliberately deferred, see
 that repo's `CLAUDE.md`.
 
+## Future enhancements
+
+- **Restore button on `/admin`** (Paulin, 2026-12-28). Restoring a backup today
+  means SSH: stop the service, swap `fppvote.db` without leaving the old `-wal`
+  and `-shm` behind, fix ownership, start. The button should take an uploaded
+  backup, check it first (integrity, schema version not newer than the code),
+  and snapshot the current database before replacing it.
+
 ## Known data issues (real, in Paulin's playlists)
 
 - 6 songs have no artist, 23 have no release year. `year=None` means "needs

@@ -25,8 +25,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import tempfile
 import threading
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
@@ -296,6 +297,22 @@ class Database:
             self._local.depth = depth
             if depth == 0:
                 conn.execute("COMMIT")
+
+    def snapshot(self) -> bytes:
+        """The whole database as one self-contained file, safe while in use.
+
+        Never copy the .db file itself: in WAL mode recent commits sit in a
+        separate -wal file, possibly for days, and a bare copy silently leaves
+        them out. SQLite's backup API reads through both.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "snapshot.db"
+            with closing(sqlite3.connect(target)) as copy:
+                self.connection.backup(copy)
+                # The copy inherits the WAL flag; drop it so the file stands
+                # alone. connect() turns WAL back on wherever it is restored.
+                copy.execute("PRAGMA journal_mode = DELETE")
+            return target.read_bytes()
 
     def close(self) -> None:
         """Close THIS thread's connection. Other threads keep theirs."""
