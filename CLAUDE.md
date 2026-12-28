@@ -658,6 +658,18 @@ that repo's `CLAUDE.md`.
   - P5 is a PocketBeagle that struggled with 40fps songs; prefer still text.
   - Ideas for the look: colour, two-tone layouts, a picture with a real QR code.
 
+- **FPP 11: use POST, not GET, to stop a playlist** (noted 2026-12-28).
+  FPP 10.3 deprecated state-changing GET routes and FPP 11 will require POST.
+  Here it is one call: `/api/playlists/stop` in `HttpFppAdapter.start_at_item`
+  (`fresh=True`). FPP-Control-Mobile has more. The POST form arrived in 10.3, so
+  change it only once no player on 9.x is in use, or fall back to GET.
+- **Upgrading all controllers to 10.6**: checklist in `docs/FPP10_UPGRADE.md`.
+- **Keep voting to people at the show** (idea, undecided; Paulin 2026-12-28,
+  from Remote Falcon's geofence). Options: ask the phone for its location (needs
+  the https address, adds a permission prompt, some viewers will refuse), or a
+  short code shown on a matrix. Settle whether remote voting is a real problem
+  before building either.
+
 ## Known data issues (real, in Paulin's playlists)
 
 - ~~6 songs have no artist, 23 have no release year~~ **resolved** (that was the
